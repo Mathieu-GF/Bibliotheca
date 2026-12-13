@@ -9,8 +9,36 @@ for(const k of ['location','owner']){const v=localStorage.getItem(k);if(v&&[...$
 $('camera').onclick=async()=>{if(busy)return;$('video').hidden=false;$('stop').hidden=false;$('camera').hidden=true;try{await start($('video'),code=>{cameraOff();$('isbn').value=code;lookup(code);});}catch(e){cameraOff();err(e);}};$('stop').onclick=cameraOff;
 $('lookup').onsubmit=e=>{e.preventDefault();lookup(normalize($('isbn').value));};$('manual').onclick=()=>{if(!busy){cameraOff();fill({});msg('Saisis les informations du livre.');}};
 async function json(url){const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Source indisponible');return r.json();}
-async function metadata(isbn){try{const g=await json('https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn);const hit=g.items?.find(x=>x.volumeInfo.industryIdentifiers?.some(i=>normalize(i.identifier)===isbn));if(hit){const v=hit.volumeInfo;return {title:v.title,subtitle:v.subtitle,authors:v.authors,publisher:v.publisher,publication_year:parseInt(v.publishedDate)||null,page_count:v.pageCount||null,cover_url:v.imageLinks?.thumbnail?.replace(/^http:/,'https:'),source:'Google Books',source_id:hit.id,metadata:v};}}catch{}try{const o=await json('https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&format=json&jscmd=data');const v=o['ISBN:'+isbn];if(v)return {title:v.title,subtitle:v.subtitle,authors:v.authors?.map(a=>a.name),publisher:v.publishers?.map(a=>a.name).join('; '),publication_year:Number(v.publish_date?.match(/\b\d{4}\b/)?.[0])||null,page_count:v.number_of_pages||null,cover_url:v.cover?.large||v.cover?.medium,source:'Open Library',metadata:v};}catch{}return {};}
-async function lookup(isbn){if(busy)return;if(!validISBN(isbn)){msg('ISBN invalide. Vérifie les chiffres.');return;}busy=true;cameraOff();$('notice').hidden=true;const rev=revision;msg('Recherche de '+isbn+'…');try{const old=await existing(isbn);const b=old||await metadata(isbn);if(rev!==revision)return;fill({...b,isbn13:isbn});msg(old?'ISBN déjà présent : enregistre seulement si tu possèdes un exemplaire supplémentaire.':b.title?'Notice trouvée. Vérifie puis enregistre.':'Notice non trouvée : complète manuellement.');}catch(e){err(e);}finally{busy=false;}}
+async function bnf(isbn){
+ const url=new URL('https://catalogue.bnf.fr/api/SRU');
+ url.search=new URLSearchParams({version:'1.2',operation:'searchRetrieve',query:`bib.isbn any "${isbn}"`,recordSchema:'unimarcXchange',maximumRecords:'10'});
+ const r=await fetch(url,{signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('HTTP '+r.status);
+ const xml=new DOMParser().parseFromString(await r.text(),'application/xml');
+ const nodes=(n,k)=>Array.from(n.getElementsByTagNameNS('*',k));
+ if(nodes(xml,'parsererror').length||nodes(xml,'diagnostic').length)throw Error('Réponse SRU invalide');
+ const count=nodes(xml,'numberOfRecords')[0];if(!count)throw Error('Réponse SRU inattendue');if(Number(count.textContent)===0)return null;
+ for(const rec of nodes(xml,'record')){
+ const fields=nodes(rec,'datafield');const fs=(tag,code)=>fields.filter(f=>f.getAttribute('tag')===tag).flatMap(f=>nodes(f,'subfield').filter(s=>s.getAttribute('code')===code).map(s=>s.textContent.trim()));
+ const first=(tag,code)=>fs(tag,code)[0];
+ if(![...fs('010','a'),...fs('073','a')].some(x=>normalize(x)===isbn))continue;
+ const title=first('200','a');if(!title)continue;
+ const authors=fields.filter(f=>['700','701','710','711'].includes(f.getAttribute('tag'))).map(f=>{const s=c=>nodes(f,'subfield').find(x=>x.getAttribute('code')===c)?.textContent.trim();return [s('b'),s('a')].filter(Boolean).join(' ');}).filter(Boolean);
+ const date=first('214','d')||first('210','d')||'';const pages=first('215','a')||'';
+ return {title,subtitle:fs('200','e').join(' : '),authors,publisher:first('214','c')||first('210','c'),collection:first('225','a'),publication_year:Number(date.match(/\b\d{4}\b/)?.[0])||null,page_count:Number(pages.match(/(\d+)\s*p\b/i)?.[1])||null,source:'BnF',source_id:rec.getAttribute('id')||nodes(rec,'controlfield').find(f=>f.getAttribute('tag')==='001')?.textContent||null,metadata:{unimarc:new XMLSerializer().serializeToString(rec)}};
+ }
+ return null;
+}
+async function google(isbn){const g=await json('https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn);const hit=g.items?.find(x=>x.volumeInfo.industryIdentifiers?.some(i=>normalize(i.identifier)===isbn));if(hit){const v=hit.volumeInfo;return {title:v.title,subtitle:v.subtitle,authors:v.authors,publisher:v.publisher,publication_year:parseInt(v.publishedDate)||null,page_count:v.pageCount||null,cover_url:v.imageLinks?.thumbnail?.replace(/^http:/,'https:'),source:'Google Books',source_id:hit.id,metadata:v};}return null;}
+async function openlib(isbn){const o=await json('https://openlibrary.org/api/books?bibkeys=ISBN:'+isbn+'&format=json&jscmd=data');const v=o['ISBN:'+isbn];if(v)return {title:v.title,subtitle:v.subtitle,authors:v.authors?.map(a=>a.name),publisher:v.publishers?.map(a=>a.name).join('; '),publication_year:Number(v.publish_date?.match(/\b\d{4}\b/)?.[0])||null,page_count:v.number_of_pages||null,cover_url:v.cover?.large||v.cover?.medium,source:'Open Library',metadata:v};return null;}
+async function metadata(isbn){
+ const sources=[['BnF',bnf],['Google Books',google],['Open Library',openlib]];
+ const results=await Promise.all(sources.map(async ([name,fn])=>{try{const book=await fn(isbn);return {name,book,status:book?'notice trouvée':'aucune notice exploitable'};}catch(e){return {name,status:'API inaccessible ou erreur ('+e.message+')'};}}));
+ const hits=results.filter(r=>r.book).map(r=>r.book);const book={...(hits[0]||{})};
+ for(const h of hits.slice(1))for(const k of ['subtitle','authors','publisher','collection','publication_year','page_count','cover_url'])if((!book[k]||(Array.isArray(book[k])&&!book[k].length))&&h[k])book[k]=h[k];
+ if(book.title&&book.cover_url)book.metadata={...book.metadata,cover_source:hits.find(h=>h.cover_url===book.cover_url)?.source};
+ return {...book,diagnostic:results.map(r=>r.name+' : '+r.status).join(' | ')};
+}
+async function lookup(isbn){if(busy)return;if(!validISBN(isbn)){msg('ISBN invalide. Vérifie les chiffres.');return;}busy=true;cameraOff();$('notice').hidden=true;const rev=revision;msg('Recherche de '+isbn+'…');try{const old=await existing(isbn);const b=old||await metadata(isbn);if(rev!==revision)return;fill({...b,isbn13:isbn});msg(old?'ISBN déjà présent : enregistre seulement si tu possèdes un exemplaire supplémentaire.':(b.title?'Notice '+b.source+' trouvée. Vérifie puis enregistre.':'Aucune notice récupérée.')+' '+(b.diagnostic||''));}catch(e){err(e);}finally{busy=false;}}
 function fill(b){current=b;for(const [id,k] of Object.entries({title:'title',subtitle:'subtitle',publisher:'publisher',collection:'collection',year:'publication_year',pages:'page_count',cover:'cover_url'}))$(id).value=b[k]??'';$('authors').value=(b.authors||[]).join('; ');$('notice').hidden=false;preview();}
 function safeURL(s){try{const u=new URL(s);return u.protocol==='https:'?u.href:null;}catch{return null;}}
 function preview(){const url=safeURL($('cover').value);$('preview').hidden=!url;if(url)$('preview').src=url;else $('preview').removeAttribute('src');}$('cover').onchange=preview;$('preview').onerror=()=>$('preview').hidden=true;
