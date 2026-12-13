@@ -1,0 +1,5 @@
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.49.4';
+export const db=createClient('https://tvuaoudvrhaluzqvdjhp.supabase.co','sb_publishable_79poNRmR6bHhcguVP0OUPA_7MnQU47B');
+export async function existing(isbn){if(!isbn)return null;const {data,error}=await db.from('books').select('*').eq('isbn13',isbn).maybeSingle();if(error)throw error;return data;}
+export async function addCopy(book,location,owner){let old=await existing(book.isbn13);if(!old){const {data,error}=await db.from('books').insert(book).select().single();if(error){if(error.code==='23505')old=await existing(book.isbn13);else throw error;}else old=data;}if(!old)throw Error('Notice introuvable');const {error}=await db.from('copies').insert({book_id:old.id,location,owner});if(error)throw error;}
+export async function list(offset=0){const {data,error}=await db.from('copies').select('id,location,owner,books(*)').order('created_at',{ascending:false}).order('id').range(offset,offset+199);if(error)throw error;return data;}
