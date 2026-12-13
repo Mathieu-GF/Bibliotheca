@@ -1,4 +1,4 @@
-import {db,existing,addCopy,list} from './database.js';import {start,stop,validISBN,normalize} from './scanner.js';
+import {db,existing,addCopy,list} from './database.js';import {start,stop,validISBN,normalize} from './scanner.js?v=21';
 const $=id=>document.getElementById(id), msg=s=>$('status').textContent=s, err=e=>msg(e.message||String(e));let current=null,rows=[],busy=false,offset=0,sessionId=null,revision=0;
 let cameraActive=false,armed=false,audio,lastCode=null,lastSeen=0;
 function cameraState(state,text){$('cameraFrame').dataset.state=state;$('cameraFeedback').textContent=text;}
