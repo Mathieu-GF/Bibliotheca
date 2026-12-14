@@ -52,3 +52,11 @@ nav #logout{margin-left:auto;color:var(--muted);font-size:.85rem}
 @media(hover:hover){button:not(:disabled):hover{background:#365c4e;color:white;border-color:#365c4e}.book:hover{background:#fffdf7;border-color:var(--line)}.fileButton:hover{border-color:#8a7147}}
 @media(max-width:600px){header{padding:24px 18px}header span{font-size:15px}main{padding:14px}nav{gap:3px}nav button{padding:9px 10px;font-size:.85rem}nav #logout{margin-left:0}h2{font-size:26px}#results{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 10px}.book{padding:5px}.book img,.placeholder{height:clamp(140px,51vw,215px)}.book strong{font-size:16px}#login,#notice{padding:14px}#editor{padding:16px}.facets,.controlFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.selectors label{min-width:120px}input,select{font-size:16px}.editActions button,.fileButton{font-size:.82rem}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Vignettes du tableau de contrôle */
+.controlRow{display:grid;grid-template-columns:86px minmax(0,1fr);column-gap:18px;row-gap:6px;align-items:start}
+.controlThumb{grid-column:1;grid-row:1 / span 3;width:86px;height:126px;display:grid;place-items:center;background:#ebe7dc;border-radius:3px;overflow:hidden;color:#625f55;text-align:center;font-size:.72rem}
+.controlThumb img{width:100%;height:100%;object-fit:contain;display:block}
+.controlRow>div:not(.controlThumb),.controlRow>small{grid-column:2;min-width:0}
+.controlRow .controlFields{margin:4px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:720px){.controlRow{grid-template-columns:62px minmax(0,1fr);column-gap:12px}.controlThumb{width:62px;height:92px;grid-row:1}.controlRow .controlFields{grid-column:1 / -1;grid-template-columns:repeat(2,minmax(0,1fr))}.controlRow>small{grid-column:1 / -1}}
